@@ -21,6 +21,7 @@ import torch
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
+import folder_paths
 from comfy_api.latest import io, ui
 
 
@@ -29,8 +30,11 @@ from comfy_api.latest import io, ui
 # ============================================================================
 
 ALLOWED_EXT = ('.jpeg', '.jpg', '.png', '.tiff', '.gif', '.webp', '.bmp')
-DEFAULT_OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "output")
-DEFAULT_OUTPUT_DIR = os.path.normpath(DEFAULT_OUTPUT_DIR)
+
+
+def get_default_output_dir() -> str:
+    """ComfyUI's configured output directory; honors --output-directory."""
+    return os.path.normpath(folder_paths.get_output_directory())
 
 # Fast WEBP encoding method (0=fastest, 6=slowest/best). We use 4 for balance.
 WEBP_METHOD = 4
@@ -316,12 +320,13 @@ class Magik_Image_Save(io.ComfyNode):
         tokens = FastTokens()
         filename_prefix = tokens.parse(filename_prefix)
 
+        default_output = get_default_output_dir()
         if not output_path or output_path in ('none', '.', ''):
-            output_path = DEFAULT_OUTPUT_DIR
+            output_path = default_output
         else:
             output_path = tokens.parse(output_path)
             if not os.path.isabs(output_path):
-                output_path = os.path.join(DEFAULT_OUTPUT_DIR, output_path)
+                output_path = os.path.join(default_output, output_path)
 
         output_path = os.path.normpath(output_path)
 
@@ -402,7 +407,7 @@ class Magik_Image_Save(io.ComfyNode):
                 log_msg(f"Saved: {filepath}")
 
                 if show_previews:
-                    subfolder = cls._get_subfolder(filepath, DEFAULT_OUTPUT_DIR)
+                    subfolder = cls._get_subfolder(filepath, default_output)
                     results.append(ui.SavedResult(
                         filename=filename,
                         subfolder=subfolder,
@@ -507,12 +512,13 @@ class Magik_Image_Save_Simple(io.ComfyNode):
         tokens = FastTokens()
         filename = tokens.parse(filename)
 
+        default_output = get_default_output_dir()
         if not output_path or output_path in ('none', '.', ''):
-            output_path = DEFAULT_OUTPUT_DIR
+            output_path = default_output
         else:
             output_path = tokens.parse(output_path)
             if not os.path.isabs(output_path):
-                output_path = os.path.join(DEFAULT_OUTPUT_DIR, output_path)
+                output_path = os.path.join(default_output, output_path)
 
         output_path = os.path.normpath(output_path)
 
@@ -570,7 +576,7 @@ class Magik_Image_Save_Simple(io.ComfyNode):
         log_msg(f"Saved: {filepath}")
 
         if show_preview:
-            subfolder = Magik_Image_Save._get_subfolder(filepath, DEFAULT_OUTPUT_DIR)
+            subfolder = Magik_Image_Save._get_subfolder(filepath, default_output)
             results = [ui.SavedResult(
                 filename=os.path.basename(filepath),
                 subfolder=subfolder,

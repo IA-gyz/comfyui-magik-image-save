@@ -9,10 +9,11 @@ batches with full filename/numbering control; **Magik Image Save Simple 🚀**
 (`Magik.ImageSaveSimple`) is a reduced single-image variant. Both are output
 nodes: the image passes through unchanged and the saved file path(s) are
 returned as a string. With the default `output_path` of `[time(%Y-%m-%d)]`,
-every run is saved into a date-named folder under ComfyUI's `output/` directory.
+every run is saved into a date-named folder under ComfyUI's output directory
+(the one configured with `--output-directory`, `output/` by default).
 
 - Inputs (full node): `images`, `output_path` (default `[time(%Y-%m-%d)]`,
-  relative paths resolve under ComfyUI's `output/`), `subfolder`,
+  relative paths resolve under ComfyUI's output directory), `subfolder`,
   `filename_prefix` (`ComfyUI`), `filename_delimiter` (`_`),
   `filename_number_padding` (4, 1–9), `filename_number_start`, `extension`
   (`png/jpg/jpeg/webp/tiff/bmp`), `dpi` (96, 1–2400), `quality` (92, 1–100),

@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-magik-image-save"
-version = "1.0.0"
+version = "1.0.1"
 description = 'Magik Image Save'
 authors = [{name = "IA-gyz"}]
 license = {text = "MIT"}
