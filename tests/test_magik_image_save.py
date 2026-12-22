@@ -25,6 +25,10 @@ Coverage:
 - Output-directory resolution via folder_paths: configured default (incl.
   --output-directory redirection through set_output_directory), relative
   and absolute paths, preview subfolder base.
+- Failure injection (P2 regression): failed saves and directory-creation
+  errors raise RuntimeError with a per-file summary; partial-batch
+  successes remain on disk while the node still fails; successful
+  batches are unchanged.
 """
 
 import importlib.util
@@ -436,6 +440,99 @@ class OutputDirResolutionTests(_TmpDirMixin, unittest.TestCase):
             image=_const_image(1, 16, 16), output_path="",
             filename="Smp")
         self.assertEqual(os.path.dirname(out.args[1]), self.root)
+
+
+class FailureInjectionTests(_TmpDirMixin, unittest.TestCase):
+    """Regression for the P2 silent-success defect (2026-12-22 audit): a
+    failed save — or a directory that cannot be created — must raise
+    RuntimeError with a per-file summary instead of completing the queue
+    green with an empty or partial files output."""
+
+    def setUp(self):
+        super().setUp()
+        self._saved_hidden_full = Magik_Image_Save.hidden
+        self._saved_hidden_simple = Magik_Image_Save_Simple.hidden
+        Magik_Image_Save.hidden = _mock_hidden()
+        Magik_Image_Save_Simple.hidden = _mock_hidden()
+        self.addCleanup(setattr, Magik_Image_Save, "hidden", self._saved_hidden_full)
+        self.addCleanup(setattr, Magik_Image_Save_Simple, "hidden",
+                        self._saved_hidden_simple)
+
+    def run_full(self, images, **kwargs):
+        kwargs.setdefault("output_path", self.root)
+        return Magik_Image_Save.execute(images=images, **kwargs)
+
+    def _patch_saver(self, fake):
+        original = impl.MagikImageSaver.save
+        impl.MagikImageSaver.save = fake
+        self.addCleanup(setattr, impl.MagikImageSaver, "save", original)
+
+    def test_all_saves_fail_raises_naming_every_file(self):
+        def fake(img, filepath, extension, **kwargs):
+            raise OSError(28, "No space left on device")
+        self._patch_saver(fake)
+        with self.assertRaises(RuntimeError) as ctx:
+            self.run_full(_const_image(2, 16, 16), filename_prefix="Fail")
+        msg = str(ctx.exception)
+        # Both failures are reported. The counter does not advance on a
+        # failed save (existing behavior, preserved), so both entries name
+        # Fail_0001.png — what matters is that every failure is listed.
+        self.assertIn("failed to save 2 of 2 image(s)", msg)
+        self.assertIn("Fail_0001.png", msg)
+        self.assertEqual(msg.count("No space left on device"), 2)
+        self.assertEqual(os.listdir(self.root), [])
+
+    def test_partial_batch_failure_raises_and_keeps_successes(self):
+        original = impl.MagikImageSaver.save
+
+        def fake(img, filepath, extension, **kwargs):
+            if filepath.endswith("_0002.png"):
+                raise OSError(28, "No space left on device")
+            return original(img, filepath, extension, **kwargs)
+
+        self._patch_saver(fake)
+        with self.assertRaises(RuntimeError) as ctx:
+            self.run_full(_const_image(2, 16, 16), filename_prefix="Part")
+        msg = str(ctx.exception)
+        self.assertIn("Part_0002.png", msg)         # the failed file is named
+        self.assertNotIn("Part_0001.png", msg)      # the success is not
+        self.assertEqual(os.listdir(self.root), ["Part_0001.png"])  # kept
+
+    def test_makedirs_failure_raises_runtime_error(self):
+        # A regular file blocking the target directory path makes makedirs
+        # fail deterministically, without root/permission quirks.
+        blocker = os.path.join(self.root, "blocked")
+        with open(blocker, "w") as f:
+            f.write("x")
+        with self.assertRaises(RuntimeError) as ctx:
+            self.run_full(_const_image(1, 16, 16), output_path=blocker,
+                          filename_prefix="Nope")
+        self.assertIn(blocker, str(ctx.exception))
+
+    def test_simple_node_save_failure_raises_naming_file(self):
+        def fake(img, filepath, extension, **kwargs):
+            raise OSError(30, "Read-only file system")
+        self._patch_saver(fake)
+        with self.assertRaises(RuntimeError) as ctx:
+            Magik_Image_Save_Simple.execute(
+                image=_const_image(1, 16, 16), output_path=self.root,
+                filename="Pic")
+        msg = str(ctx.exception)
+        self.assertIn("Pic.png", msg)
+        self.assertIn("Read-only file system", msg)
+        self.assertEqual(os.listdir(self.root), [])
+
+    def test_successful_batch_and_simple_unchanged(self):
+        out = self.run_full(_const_image(2, 16, 16), filename_prefix="OK")
+        self.assertEqual([os.path.basename(p) for p in out.args[1].split(",")],
+                         ["OK_0001.png", "OK_0002.png"])
+        for p in out.args[1].split(","):
+            self.assertTrue(os.path.isfile(p))
+        out_s = Magik_Image_Save_Simple.execute(
+            image=_const_image(1, 16, 16), output_path=self.root,
+            filename="OKS")
+        self.assertEqual(os.path.basename(out_s.args[1]), "OKS.png")
+        self.assertTrue(os.path.isfile(out_s.args[1]))
 
 
 if __name__ == "__main__":

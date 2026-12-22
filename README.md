@@ -35,4 +35,19 @@ every run is saved into a date-named folder under ComfyUI's output directory
 - The Simple node has no numbering controls: on a name collision it auto-saves
   `name_1.ext`, `name_2.ext`, and so on.
 
+## Failure behavior
+
+Save errors fail the node loudly: if a directory cannot be created or
+any file fails to save (disk full, read-only output directory, encoder
+error), the node raises a `RuntimeError` summarizing every failed file
+and its error, and the queue item is marked as failed — even when
+other files in the batch were saved successfully before the failure
+(those files remain on disk). `save = false` is unaffected: it passes
+the image through and touches nothing on disk by design.
+
+Contrast: the sibling `comfyui-magik-text-save` pack documents
+swallowing directory-creation/write errors (console log, empty `file`
+output, green queue). This pack instead raises, so a save node never
+reports a false success.
+
 No extra dependencies.

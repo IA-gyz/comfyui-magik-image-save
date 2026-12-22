@@ -210,7 +210,9 @@ class MagikImageSaver:
              quality: int = 100, lossless_webp: bool = False) -> bool:
         """
         Save image with format-optimized parameters.
-        Returns True on success, False on failure.
+        Returns True on success; on failure logs the error and
+        re-raises the underlying exception so callers can report it
+        instead of the failure vanishing into a green queue.
         """
         ext = extension.lower().lstrip('.')
 
@@ -258,7 +260,7 @@ class MagikImageSaver:
 
         except Exception as e:
             log_err(f"Failed to save {filepath}: {e}")
-            return False
+            raise
 
 
 # ============================================================================
@@ -342,7 +344,10 @@ class Magik_Image_Save(io.ComfyNode):
             os.makedirs(output_path, exist_ok=True)
         except OSError as e:
             log_err(f"Cannot create directory {output_path}: {e}")
-            return io.NodeOutput(images, "", ui=ui.SavedImages([]))
+            raise RuntimeError(
+                f"Magik Image Save cannot create directory "
+                f"'{output_path}': {e}"
+            ) from e
 
         file_ext = f".{extension}"
         if file_ext not in ALLOWED_EXT:
@@ -369,6 +374,7 @@ class Magik_Image_Save(io.ComfyNode):
 
         results = []
         output_files = []
+        failures = []
 
         for image in images:
             img = fast_tensor_to_pil(image)
@@ -396,11 +402,17 @@ class Magik_Image_Save(io.ComfyNode):
 
             filepath = os.path.join(output_path, filename)
 
-            success = MagikImageSaver.save(
-                img, filepath, extension,
-                pnginfo=pnginfo, dpi=dpi,
-                quality=quality, lossless_webp=lossless_webp
-            )
+            try:
+                success = MagikImageSaver.save(
+                    img, filepath, extension,
+                    pnginfo=pnginfo, dpi=dpi,
+                    quality=quality, lossless_webp=lossless_webp
+                )
+            except Exception as e:
+                failures.append(
+                    (filename, filepath, f"{type(e).__name__}: {e}")
+                )
+                success = False
 
             if success:
                 output_files.append(filepath)
@@ -416,6 +428,15 @@ class Magik_Image_Save(io.ComfyNode):
 
                 if counter is not None:
                     counter += 1
+
+        if failures:
+            details = "; ".join(
+                f"{fname} ({fpath}): {err}" for fname, fpath, err in failures
+            )
+            raise RuntimeError(
+                f"Magik Image Save failed to save {len(failures)} of "
+                f"{len(images)} image(s): {details}"
+            )
 
         return io.NodeOutput(images, ",".join(output_files), ui=ui.SavedImages(results))
 
@@ -534,7 +555,10 @@ class Magik_Image_Save_Simple(io.ComfyNode):
             os.makedirs(output_path, exist_ok=True)
         except OSError as e:
             log_err(f"Cannot create directory {output_path}: {e}")
-            return io.NodeOutput(image, "", ui=ui.SavedImages([]))
+            raise RuntimeError(
+                f"Magik Image Save cannot create directory "
+                f"'{output_path}': {e}"
+            ) from e
 
         file_ext = f".{extension}"
         if file_ext not in ALLOWED_EXT:
@@ -564,14 +588,17 @@ class Magik_Image_Save_Simple(io.ComfyNode):
             filepath = os.path.join(output_path, f"{filename}_{dupe_counter}{file_ext}")
             dupe_counter += 1
 
-        success = MagikImageSaver.save(
-            img, filepath, extension,
-            pnginfo=pnginfo, dpi=dpi,
-            quality=quality, lossless_webp=lossless_webp
-        )
-
-        if not success:
-            return io.NodeOutput(image, "", ui=ui.SavedImages([]))
+        try:
+            MagikImageSaver.save(
+                img, filepath, extension,
+                pnginfo=pnginfo, dpi=dpi,
+                quality=quality, lossless_webp=lossless_webp
+            )
+        except Exception as e:
+            raise RuntimeError(
+                f"Magik Image Save failed to save '{filepath}': "
+                f"{type(e).__name__}: {e}"
+            ) from e
 
         log_msg(f"Saved: {filepath}")
 
